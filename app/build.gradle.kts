@@ -11,7 +11,7 @@ android {
         applicationId = "com.visionit.watermark"
         minSdk = 24
         targetSdk = 35
-        versionCode = 16
+        versionCode = 18
         versionName = "1.0"
 
         ndk {

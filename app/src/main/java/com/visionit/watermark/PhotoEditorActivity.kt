@@ -439,16 +439,135 @@ class PhotoEditorActivity : AppCompatActivity() {
                         }
                     }
                 }
-                binding.textOverlay.setDetectedTexts(detected)
-                binding.tvEditTextHint.text = if (detected.isEmpty()) {
-                    "No Latin text auto-detected. Tap 'Manual Box' to edit any text."
-                } else {
-                    "Found ${detected.size} text line${if (detected.size > 1) "s" else ""} — tap any highlighted text to edit"
+                // Also run fast offline stroke-density detector so Bangla / non-Latin lines get clickable boxes too!
+                lifecycleScope.launch {
+                    val extraBoxes = withContext(Dispatchers.Default) {
+                        detectNonLatinTextLines(bmp, detected.map { it.box })
+                    }
+                    extraBoxes.forEach { b ->
+                        detected.add(DetectedTextOverlayView.TextBlockItem("", b))
+                    }
+                    binding.textOverlay.setDetectedTexts(detected)
+                    binding.tvEditTextHint.text = if (detected.isEmpty()) {
+                        "Tap 'Manual Box' to select & edit any text"
+                    } else {
+                        "Found ${detected.size} text lines (Bangla & English) — tap any box to edit"
+                    }
                 }
             }
             .addOnFailureListener {
                 binding.tvEditTextHint.text = "Tap 'Manual Box' to select & replace text"
             }
+    }
+
+    /**
+     * Lightweight offline text-line detector (horizontal stroke density) to automatically box
+     * Bengali and other non-Latin text lines that ML Kit Latin OCR skips.
+     */
+    private fun detectNonLatinTextLines(bmp: Bitmap, existingBoxes: List<Rect>): List<Rect> {
+        val targetW = 320
+        val scale = bmp.width.toFloat() / targetW.toFloat()
+        val targetH = (bmp.height / scale).toInt().coerceAtLeast(1)
+        val small = Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
+
+        val pixels = IntArray(targetW * targetH)
+        small.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
+        if (small != bmp) small.recycle()
+
+        // 1. Horizontal edge map (text has dense vertical strokes across each horizontal line)
+        val edge = BooleanArray(targetW * targetH)
+        for (y in 1 until targetH - 1) {
+            var prevLum = 0
+            for (x in 0 until targetW) {
+                val p = pixels[y * targetW + x]
+                val lum = (Color.red(p) * 30 + Color.green(p) * 59 + Color.blue(p) * 11) / 100
+                if (x > 0 && kotlin.math.abs(lum - prevLum) > 26) {
+                    edge[y * targetW + x] = true
+                }
+                prevLum = lum
+            }
+        }
+
+        // 2. Dilate horizontally (radius 6px) to merge Bangla/English letters into continuous line strips
+        val dilated = BooleanArray(targetW * targetH)
+        for (y in 1 until targetH - 1) {
+            val rowOff = y * targetW
+            for (x in 0 until targetW) {
+                if (edge[rowOff + x]) {
+                    val x1 = (x - 6).coerceAtLeast(0)
+                    val x2 = (x + 6).coerceAtMost(targetW - 1)
+                    for (nx in x1..x2) dilated[rowOff + nx] = true
+                }
+            }
+        }
+
+        // 3. Connected components (BFS) to extract clean text-line bounding boxes
+        val visited = BooleanArray(targetW * targetH)
+        val results = mutableListOf<Rect>()
+        val queue = IntArray(targetW * targetH)
+
+        for (y in 2 until targetH - 2) {
+            for (x in 2 until targetW - 2) {
+                val startIdx = y * targetW + x
+                if (!dilated[startIdx] || visited[startIdx]) continue
+
+                var head = 0
+                var tail = 0
+                queue[tail++] = startIdx
+                visited[startIdx] = true
+
+                var minX = x; var maxX = x; var minY = y; var maxY = y
+                var edgeCount = 0
+
+                while (head < tail) {
+                    val cur = queue[head++]
+                    val cy = cur / targetW
+                    val cx = cur % targetW
+                    if (edge[cur]) edgeCount++
+                    if (cx < minX) minX = cx
+                    if (cx > maxX) maxX = cx
+                    if (cy < minY) minY = cy
+                    if (cy > maxY) maxY = cy
+
+                    val neighbors = intArrayOf(cur - 1, cur + 1, cur - targetW, cur + targetW)
+                    for (nb in neighbors) {
+                        if (nb in dilated.indices && dilated[nb] && !visited[nb]) {
+                            visited[nb] = true
+                            queue[tail++] = nb
+                        }
+                    }
+                }
+
+                val bw = maxX - minX + 1
+                val bh = maxY - minY + 1
+                val aspect = bw.toFloat() / bh.toFloat().coerceAtLeast(1f)
+                val density = edgeCount.toFloat() / (bw * bh).toFloat().coerceAtLeast(1f)
+
+                // Filter strictly for clean horizontal text lines (reject photos/icons/borders)
+                if (bw in 28..(targetW - 16) && bh in 6..26 && aspect >= 2.0f && density >= 0.08f) {
+                    val fullRect = Rect(
+                        (minX * scale).toInt().coerceAtLeast(0),
+                        (minY * scale).toInt().coerceAtLeast(0),
+                        ((maxX + 1) * scale).toInt().coerceAtMost(bmp.width - 1),
+                        ((maxY + 1) * scale).toInt().coerceAtMost(bmp.height - 1)
+                    )
+                    val overlapsExisting = existingBoxes.any { ex ->
+                        val ix1 = maxOf(ex.left, fullRect.left)
+                        val iy1 = maxOf(ex.top, fullRect.top)
+                        val ix2 = minOf(ex.right, fullRect.right)
+                        val iy2 = minOf(ex.bottom, fullRect.bottom)
+                        if (ix2 <= ix1 || iy2 <= iy1) false
+                        else {
+                            val inter = (ix2 - ix1) * (iy2 - iy1)
+                            val area = (fullRect.width() * fullRect.height()).coerceAtLeast(1)
+                            inter > area * 0.25f
+                        }
+                    }
+                    if (!overlapsExisting) results.add(fullRect)
+                }
+            }
+        }
+        return results.take(20)
     }
 
     private fun showReplaceTextDialog(initialText: String, targetBox: Rect) {
