@@ -4,6 +4,6 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#00E5FF"
+        android:fillColor="@color/tool_icon_tint"
         android:pathData="M12,2.69l5.66,5.66a8,8 0,1 1,-11.31 0z" />
 </vector>

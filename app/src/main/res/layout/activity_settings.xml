@@ -97,6 +97,47 @@
         android:orientation="vertical"
         android:paddingVertical="6dp">
 
+        <!-- Dark / Light Mode Toggle -->
+        <LinearLayout
+            android:id="@+id/rowThemeMode"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="18dp">
+
+            <ImageView
+                android:id="@+id/ivThemeRowIcon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="Theme"
+                android:src="@drawable/ic_sun" />
+
+            <TextView
+                android:id="@+id/tvThemeRowLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_weight="1"
+                android:text="Theme: Dark Mode"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/tvThemeSwitchPill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_button"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="Switch"
+                android:textColor="@color/cyan_accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- Share -->
         <LinearLayout
             android:id="@+id/rowShare"

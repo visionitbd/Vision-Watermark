@@ -1,15 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_bg">#1B5EE3</color>
-    <color name="bg_obsidian">#070D19</color>
-    <color name="bg_surface">#0F1A2E</color>
-    <color name="bg_glass">#1A2842</color>
-    <color name="glass_stroke">#334E7A</color>
-    <color name="cyan_accent">#00E5FF</color>
-    <color name="blue_accent">#4E7BFF</color>
-    <color name="purple_accent">#7B61FF</color>
-    <color name="text_primary">#F4F8FF</color>
-    <color name="text_secondary">#94A8C9</color>
-    <color name="danger_red">#FF5C72</color>
-    <color name="success_green">#2EE59D</color>
+    <color name="bg_obsidian">#F4F7FD</color>
+    <color name="bg_surface">#FFFFFF</color>
+    <color name="bg_glass">#FFFFFF</color>
+    <color name="glass_stroke">#D5E2F5</color>
+    <color name="cyan_accent">#1D5CE0</color>
+    <color name="blue_accent">#2C7BFF</color>
+    <color name="purple_accent">#6C5CE7</color>
+    <color name="text_primary">#0E1B34</color>
+    <color name="text_secondary">#5B6E91</color>
+    <color name="danger_red">#E63956</color>
+    <color name="success_green">#10B981</color>
+
+    <!-- Adaptive Theme Surface Tokens (LIGHT MODE) -->
+    <color name="bg_grad_start">#F8FAFF</color>
+    <color name="bg_grad_mid">#F2F6FE</color>
+    <color name="bg_grad_end">#EAF0FC</color>
+    <color name="card_fill">#FFFFFF</color>
+    <color name="card_stroke">#D8E4F7</color>
+    <color name="pill_fill">#EBF2FF</color>
+    <color name="pill_stroke">#C9DBFA</color>
+    <color name="circle_btn_fill">#EAF1FF</color>
+    <color name="circle_btn_stroke">#C9DBFA</color>
+    <color name="tool_circle_fill">#EAF1FF</color>
+    <color name="tool_circle_stroke">#CFE0FB</color>
+    <color name="chip_unselected_fill">#EAF1FF</color>
+    <color name="chip_unselected_stroke">#C5D8F8</color>
+    <color name="bottom_nav_bg">#FFFFFF</color>
+    <color name="dialog_grad_start">#FFFFFF</color>
+    <color name="dialog_grad_mid">#F6F9FF</color>
+    <color name="dialog_grad_end">#EDF3FF</color>
+    <color name="dialog_stroke">#B8D0F7</color>
+    <color name="icon_tint_primary">#1A2C4E</color>
+    <color name="tool_icon_tint">#1D5CE0</color>
 </resources>

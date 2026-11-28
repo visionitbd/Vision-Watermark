@@ -11,6 +11,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import com.visionit.watermark.databinding.ActivitySplashBinding
+import com.visionit.watermark.util.ThemePrefs
 
 class SplashActivity : AppCompatActivity() {
 
@@ -23,6 +24,7 @@ class SplashActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ThemePrefs.applySavedTheme(this)
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT

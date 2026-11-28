@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ import com.visionit.watermark.databinding.ActivityMainBinding
 import com.visionit.watermark.ui.RecentExportsAdapter
 import com.visionit.watermark.util.GalleryHelper
 import com.visionit.watermark.util.PremiumPopupHelper
+import com.visionit.watermark.util.ThemePrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +75,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        try {
+            binding.tvAppTitle.typeface = Typeface.createFromAsset(assets, "fonts/Raleway-Bold.ttf")
+        } catch (_: Exception) {}
 
         adapter = RecentExportsAdapter(
             scope = lifecycleScope,
@@ -83,6 +88,14 @@ class MainActivity : AppCompatActivity() {
         // Single-column Premium Horizontal Cards for My Videos!
         binding.rvRecentExports.layoutManager = LinearLayoutManager(this)
         binding.rvRecentExports.adapter = adapter
+
+        // Top bar 1-Tap Dark / Light Mode Toggle
+        binding.btnThemeToggle.setImageResource(
+            if (ThemePrefs.isDarkMode(this)) R.drawable.ic_sun else R.drawable.ic_moon
+        )
+        binding.btnThemeToggle.setOnClickListener {
+            ThemePrefs.toggleTheme(this)
+        }
 
         // Top bar Settings & Premium Crown
         binding.btnSettings.setOnClickListener {

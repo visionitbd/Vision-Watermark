@@ -18,26 +18,30 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <ImageView
-            android:id="@+id/ivBrandLogo"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:contentDescription="@string/app_title"
-            android:src="@drawable/ic_brand_logo" />
-
         <TextView
             android:id="@+id/tvAppTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:singleLine="true"
             android:text="@string/app_title"
             android:textColor="@color/text_primary"
-            android:textSize="20sp"
+            android:textSize="19sp"
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btnThemeToggle"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_circle_icon_btn"
+            android:contentDescription="Switch Dark / Light Mode"
+            android:padding="8dp"
+            android:src="@drawable/ic_sun" />
+
+        <ImageButton
             android:id="@+id/btnSettings"
+            android:layout_marginStart="8dp"
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:background="@drawable/bg_circle_icon_btn"
@@ -536,7 +540,7 @@
         android:id="@+id/bottomNav"
         android:layout_width="0dp"
         android:layout_height="62dp"
-        android:background="#0B1426"
+        android:background="@color/bottom_nav_bg"
         android:gravity="center"
         android:orientation="horizontal"
         app:layout_constraintBottom_toBottomOf="parent"

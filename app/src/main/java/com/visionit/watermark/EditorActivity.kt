@@ -313,7 +313,7 @@ class EditorActivity : AppCompatActivity() {
 
     private fun styleChip(view: TextView, active: Boolean) {
         view.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
-        view.setTextColor(if (active) Color.parseColor("#04101D") else Color.parseColor("#F4F8FF"))
+        view.setTextColor(if (active) Color.parseColor("#04101D") else androidx.core.content.ContextCompat.getColor(this, R.color.text_primary))
     }
 
     private fun setupControls() {

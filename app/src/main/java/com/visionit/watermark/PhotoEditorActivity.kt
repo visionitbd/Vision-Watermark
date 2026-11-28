@@ -385,7 +385,7 @@ class PhotoEditorActivity : AppCompatActivity() {
 
     private fun styleModeChip(tv: TextView, active: Boolean) {
         tv.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
-        tv.setTextColor(if (active) Color.parseColor("#04101D") else Color.parseColor("#F4F8FF"))
+        tv.setTextColor(if (active) Color.parseColor("#04101D") else androidx.core.content.ContextCompat.getColor(this, R.color.text_primary))
     }
 
     private fun selectBoxMode(mode: RemovalMode) {
@@ -532,32 +532,45 @@ class PhotoEditorActivity : AppCompatActivity() {
                     reconstructGradientBackground(out, rx, ry, rw, rh)
                 }
 
-                // 2. Render replacement text matching exact original height, left alignment, weight & color
+                // 2. Render replacement text (auto-selects Hind Siliguri for Bangla so conjuncts never break!)
                 if (newText.isNotBlank()) {
+                    val hasBangla = newText.any { it in '\u0980'..'\u09FF' }
+                    val tf = try {
+                        if (hasBangla) {
+                            val assetFont = if (autoBold) "fonts/HindSiliguri-Bold.ttf" else "fonts/HindSiliguri-Regular.ttf"
+                            Typeface.createFromAsset(assets, assetFont)
+                        } else {
+                            Typeface.create(
+                                Typeface.SANS_SERIF,
+                                if (autoBold) Typeface.BOLD else Typeface.NORMAL
+                            )
+                        }
+                    } catch (_: Exception) {
+                        Typeface.create(Typeface.SANS_SERIF, if (autoBold) Typeface.BOLD else Typeface.NORMAL)
+                    }
+
                     val canvas = Canvas(out)
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
                         color = textColor
-                        typeface = Typeface.create(
-                            Typeface.SANS_SERIF,
-                            if (autoBold) Typeface.BOLD else Typeface.NORMAL
-                        )
+                        typeface = tf
                         textAlign = Paint.Align.LEFT
                     }
 
-                    // Match cap-height precisely to original bounding box height
-                    val targetHeight = (box.height() * 0.82f).coerceAtLeast(14f)
-                    paint.textSize = targetHeight
+                    // Match height smoothly to original box height (accounting for Bangla matra/ascenders)
+                    val scaleRatio = if (hasBangla) 0.78f else 0.84f
+                    val initialSize = (box.height() * scaleRatio).coerceAtLeast(14f)
+                    paint.textSize = initialSize
+                    val probe = if (hasBangla) "আক" else "Ag"
                     val bounds = Rect()
-                    paint.getTextBounds("Ag", 0, 2, bounds)
+                    paint.getTextBounds(probe, 0, probe.length, bounds)
                     if (bounds.height() > 0) {
-                        paint.textSize = (targetHeight * (box.height().toFloat() / bounds.height().toFloat()) * 0.88f)
+                        paint.textSize = (initialSize * (box.height().toFloat() / bounds.height().toFloat()) * scaleRatio)
                             .coerceAtLeast(14f)
                     }
 
-                    // Keep within image right edge if new text is much longer
                     val maxW = (out.width - box.left - 16).toFloat().coerceAtLeast(box.width().toFloat())
                     val measuredW = paint.measureText(newText)
-                    if (measuredW > maxW) {
+                    if (measuredW > maxW && measuredW > 0f) {
                         paint.textSize = (paint.textSize * (maxW / measuredW)).coerceAtLeast(12f)
                     }
 

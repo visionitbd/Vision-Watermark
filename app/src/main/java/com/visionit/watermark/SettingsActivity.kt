@@ -7,6 +7,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.visionit.watermark.databinding.ActivitySettingsBinding
 import com.visionit.watermark.util.PremiumPopupHelper
+import com.visionit.watermark.util.ThemePrefs
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -19,6 +20,13 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.tvVersion.text = "Version 1.0"
         binding.btnBack.setOnClickListener { finish() }
+
+        val dark = ThemePrefs.isDarkMode(this)
+        binding.tvThemeRowLabel.text = if (dark) "Theme: Dark Mode" else "Theme: Light Mode"
+        binding.ivThemeRowIcon.setImageResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon)
+        binding.rowThemeMode.setOnClickListener {
+            ThemePrefs.toggleTheme(this)
+        }
 
         binding.btnGetPremium.setOnClickListener {
             PremiumPopupHelper.show(this)
