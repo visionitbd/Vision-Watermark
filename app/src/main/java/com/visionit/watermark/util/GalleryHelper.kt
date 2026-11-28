@@ -15,7 +15,7 @@ import java.io.File
 
 object GalleryHelper {
 
-    const val EXPORT_FOLDER_NAME = "VisionWatermark"
+    const val EXPORT_FOLDER_NAME = "Watermark Remover"
 
     fun saveVideoToGallery(context: Context, sourceFile: File, displayName: String): Uri? {
         return try {
@@ -112,7 +112,7 @@ object GalleryHelper {
             selectionArgs = arrayOf("%$EXPORT_FOLDER_NAME%")
         } else {
             selection = "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?"
-            selectionArgs = arrayOf("VWatermark_%")
+            selectionArgs = arrayOf("WatermarkRemover_%")
         }
 
         try {

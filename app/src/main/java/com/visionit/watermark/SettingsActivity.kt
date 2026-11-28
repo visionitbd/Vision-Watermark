@@ -17,7 +17,7 @@ class SettingsActivity : AppCompatActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.tvVersion.text = "Version 13.0"
+        binding.tvVersion.text = "Version 1.0"
         binding.btnBack.setOnClickListener { finish() }
 
         binding.btnGetPremium.setOnClickListener {
@@ -29,15 +29,15 @@ class SettingsActivity : AppCompatActivity() {
                 type = "text/plain"
                 putExtra(
                     Intent.EXTRA_TEXT,
-                    "Remove watermarks from videos & photos offline with Vision Watermark!"
+                    "Remove watermarks from videos & photos offline with Watermark Remover!"
                 )
             }
-            startActivity(Intent.createChooser(shareIntent, "Share Vision Watermark"))
+            startActivity(Intent.createChooser(shareIntent, "Share Watermark Remover"))
         }
 
         binding.rowRateUs.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Rate Vision Watermark")
+                .setTitle("Rate Watermark Remover")
                 .setMessage("আমাদের অ্যাপটি ব্যবহার করার জন্য ধন্যবাদ! আপনার মূল্যবান মতামত আমাদের আরও ভালো করতে সাহায্য করবে।")
                 .setPositiveButton("ধন্যবাদ") { _, _ ->
                     Toast.makeText(this, "Thanks for your support!", Toast.LENGTH_SHORT).show()

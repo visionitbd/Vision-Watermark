@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_bg">#FFFFFF</color>
+    <color name="icon_bg">#1B5EE3</color>
     <color name="bg_obsidian">#070D19</color>
     <color name="bg_surface">#0F1A2E</color>
     <color name="bg_glass">#1A2842</color>

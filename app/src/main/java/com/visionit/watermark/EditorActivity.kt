@@ -836,14 +836,14 @@ class EditorActivity : AppCompatActivity() {
         }
 
         val finalName = when (quickTool) {
-            "FLIP" -> "VWatermark_Flip_$stamp.mp4"
-            "COMPRESS" -> "VWatermark_Comp_$stamp.mp4"
-            "TRIM" -> "VWatermark_Trim_$stamp.mp4"
-            "SPEED" -> "VWatermark_Speed_$stamp.mp4"
-            "ADD_TEXT" -> "VWatermark_Logo_$stamp.mp4"
-            "TO_AUDIO" -> "VWatermark_Audio_$stamp.m4a"
-            "REVERSE" -> "VWatermark_Rev_$stamp.mp4"
-            else -> "VWatermark_$stamp.mp4"
+            "FLIP" -> "WatermarkRemover_Flip_$stamp.mp4"
+            "COMPRESS" -> "WatermarkRemover_Comp_$stamp.mp4"
+            "TRIM" -> "WatermarkRemover_Trim_$stamp.mp4"
+            "SPEED" -> "WatermarkRemover_Speed_$stamp.mp4"
+            "ADD_TEXT" -> "WatermarkRemover_Logo_$stamp.mp4"
+            "TO_AUDIO" -> "WatermarkRemover_Audio_$stamp.m4a"
+            "REVERSE" -> "WatermarkRemover_Rev_$stamp.mp4"
+            else -> "WatermarkRemover_$stamp.mp4"
         }
 
         val resolvedQuickCmd = when (quickTool) {
@@ -935,7 +935,7 @@ class EditorActivity : AppCompatActivity() {
                         binding.circularProgress.progress = 100
                         binding.tvPercent.text = "100%"
                         binding.tvProcessStatus.text = if (isAudioOutput) {
-                            "Saved to Music / VisionWatermark"
+                            "Saved to Music / Watermark Remover"
                         } else {
                             "Done! Saved to Gallery"
                         }

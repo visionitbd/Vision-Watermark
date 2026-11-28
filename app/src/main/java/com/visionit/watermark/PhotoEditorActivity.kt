@@ -246,7 +246,7 @@ class PhotoEditorActivity : AppCompatActivity() {
                 }
                 val quality = if (specialPhotoTool == "COMPRESS") photoCompressQuality else 96
                 val uri = withContext(Dispatchers.IO) {
-                    GalleryHelper.savePhotoToGallery(this@PhotoEditorActivity, finalBmp, "VWatermark_$stamp.jpg", quality)
+                    GalleryHelper.savePhotoToGallery(this@PhotoEditorActivity, finalBmp, "WatermarkRemover_$stamp.jpg", quality)
                 }
                 if (uri != null) {
                     Toast.makeText(this@PhotoEditorActivity, "Saved to Gallery!", Toast.LENGTH_SHORT).show()

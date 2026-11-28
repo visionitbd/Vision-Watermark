@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="launcher_name">V-Watermark</string>
-    <string name="app_title">Vision Watermark</string>
+    <string name="launcher_name">Watermark Remover</string>
+    <string name="app_title">Watermark Remover</string>
     <string name="hero_title">Remove a watermark</string>
     <string name="hero_subtitle">Box it, time it, export it, video &amp; photo</string>
     <string name="choose_video">Choose Video</string>

@@ -19,7 +19,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:text="Vision Watermark Pro"
+        android:text="Watermark Remover Pro"
         android:textColor="@color/text_primary"
         android:textSize="21sp"
         android:textStyle="bold" />
