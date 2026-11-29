@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.visionit.watermark.databinding.ActivityEditorBinding
 import com.visionit.watermark.engine.WatermarkProcessor
 import com.visionit.watermark.model.RemovalMode
+import com.visionit.watermark.util.ColorPickerDialogHelper
 import com.visionit.watermark.util.GalleryHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -453,6 +454,11 @@ class EditorActivity : AppCompatActivity() {
         binding.colorCyan.setOnClickListener { selectTextColor(Color.parseColor("#00E5FF")) }
         binding.colorRed.setOnClickListener { selectTextColor(Color.parseColor("#FF5C72")) }
         binding.colorBlack.setOnClickListener { selectTextColor(Color.BLACK) }
+        binding.colorCustom.setOnClickListener {
+            ColorPickerDialogHelper.show(this, selectedTextColor) { picked ->
+                selectTextColor(picked)
+            }
+        }
 
         binding.watermarkOverlay.onBoxesChanged = {
             refreshAreaChipsAndTimeline()
@@ -572,6 +578,13 @@ class EditorActivity : AppCompatActivity() {
 
         binding.tvAreaCount.text = "${boxes.size}/$MAX_BOXES"
         binding.timelineView.setData(boxes, selected, videoDurationMs)
+        if (quickTool == "TRIM" && boxes.isNotEmpty()) {
+            val keptMs = boxes.sumOf { b ->
+                val e = if (b.endMs > b.startMs) b.endMs else videoDurationMs
+                (e - b.startMs).coerceAtLeast(0L)
+            }
+            binding.tvTotalTime.text = "/ ${GalleryHelper.formatDuration(keptMs)}"
+        }
 
         val container = binding.areaChipsContainer
         container.removeAllViews()
@@ -798,8 +811,7 @@ class EditorActivity : AppCompatActivity() {
                 color = selectedTextColor
                 typeface = selectedTypeface
                 textAlign = Paint.Align.CENTER
-                setShadowLayer(6f, 2f, 2f, Color.argb(200, 0, 0, 0))
-            }
+                            }
             var sizePx = (h * 0.62f).coerceAtLeast(20f)
             paint.textSize = sizePx
             val measured = paint.measureText(text)

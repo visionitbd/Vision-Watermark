@@ -349,8 +349,7 @@ class WatermarkOverlayView @JvmOverloads constructor(
                 } else if (previewText.isNotBlank()) {
                     liveTextPaint.color = previewTextColor
                     liveTextPaint.typeface = previewTypeface
-                    liveTextPaint.setShadowLayer(6f, 2f, 2f, Color.argb(200, 0, 0, 0))
-                    var sz = (r.height() * 0.62f).coerceAtLeast(18f)
+                                        var sz = (r.height() * 0.62f).coerceAtLeast(18f)
                     liveTextPaint.textSize = sz
                     val measured = liveTextPaint.measureText(previewText)
                     val availW = (r.width() - 12f).coerceAtLeast(24f)

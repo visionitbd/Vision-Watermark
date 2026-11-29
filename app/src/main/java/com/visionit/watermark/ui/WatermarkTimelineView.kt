@@ -269,13 +269,19 @@ class WatermarkTimelineView @JvmOverloads constructor(
             clipPath.addRoundRect(r, 12f, 12f, Path.Direction.CW)
             canvas.clipPath(clipPath)
 
-            // Draw corresponding filmstrip thumbnails inside this clip's slice
-            if (thumbnails.isNotEmpty()) {
-                val segW = trackWidth() / thumbnails.size
-                thumbnails.forEachIndexed { tIdx, bmp ->
+            // Draw ONLY thumbnails belonging to this clip's [startMs..end] so deleted parts vanish completely!
+            if (thumbnails.isNotEmpty() && durationMs > 0L) {
+                val clipLen = (end - box.startMs).coerceAtLeast(1L)
+                val numSlots = ((r.width() / 72f).toInt()).coerceIn(1, 10)
+                val slotW = r.width() / numSlots.toFloat()
+                for (s in 0 until numSlots) {
+                    val sampleMs = box.startMs + ((s + 0.5f) / numSlots.toFloat() * clipLen).toLong()
+                    val tIdx = ((sampleMs.toFloat() / durationMs.toFloat()) * thumbnails.size)
+                        .toInt().coerceIn(0, thumbnails.lastIndex)
+                    val bmp = thumbnails[tIdx]
                     if (!bmp.isRecycled) {
-                        val left = trackLeft() + tIdx * segW
-                        dstRect.set(left, fTop, left + segW + 1f, fBot)
+                        val left = r.left + s * slotW
+                        dstRect.set(left, fTop, left + slotW + 1f, fBot)
                         srcRect.set(0, 0, bmp.width, bmp.height)
                         canvas.drawBitmap(bmp, srcRect, dstRect, null)
                     }

@@ -32,6 +32,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.visionit.watermark.databinding.ActivityPhotoEditorBinding
 import com.visionit.watermark.model.RemovalMode
 import com.visionit.watermark.ui.DetectedTextOverlayView
+import com.visionit.watermark.util.ColorPickerDialogHelper
 import com.visionit.watermark.util.GalleryHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -227,6 +228,11 @@ class PhotoEditorActivity : AppCompatActivity() {
         binding.pColorCyan.setOnClickListener { selectPhotoColor(Color.parseColor("#00E5FF")) }
         binding.pColorRed.setOnClickListener { selectPhotoColor(Color.parseColor("#FF5C72")) }
         binding.pColorBlack.setOnClickListener { selectPhotoColor(Color.BLACK) }
+        binding.pColorCustom.setOnClickListener {
+            ColorPickerDialogHelper.show(this, photoWmColor) { picked ->
+                selectPhotoColor(picked)
+            }
+        }
 
         binding.btnSavePhoto.setOnClickListener {
             val srcBmp = currentBitmap ?: return@setOnClickListener
@@ -366,8 +372,7 @@ class PhotoEditorActivity : AppCompatActivity() {
                     color = photoWmColor
                     typeface = photoWmTypeface
                     textAlign = Paint.Align.CENTER
-                    setShadowLayer(6f, 2f, 2f, Color.argb(200, 0, 0, 0))
-                }
+                                    }
                 var sz = (b.h * 0.62f).coerceAtLeast(20f)
                 paint.textSize = sz
                 val measured = paint.measureText(text)
