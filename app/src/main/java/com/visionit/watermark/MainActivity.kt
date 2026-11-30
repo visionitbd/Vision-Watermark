@@ -8,7 +8,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.os.Bundle
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -170,13 +173,21 @@ class MainActivity : AppCompatActivity() {
         binding.homeTabContainer.visibility = if (showHome) View.VISIBLE else View.GONE
         binding.videosTabContainer.visibility = if (showHome) View.GONE else View.VISIBLE
 
-        val activeColor = ContextCompat.getColor(this, R.color.cyan_accent)
-        val inactiveColor = ContextCompat.getColor(this, R.color.text_secondary)
+        val activeText = Color.WHITE
+        val inactiveText = ContextCompat.getColor(this, R.color.text_secondary)
 
-        binding.ivNavHome.setColorFilter(if (showHome) activeColor else inactiveColor)
-        binding.tvNavHome.setTextColor(if (showHome) activeColor else inactiveColor)
-        binding.ivNavVideos.setColorFilter(if (!showHome) activeColor else inactiveColor)
-        binding.tvNavVideos.setTextColor(if (!showHome) activeColor else inactiveColor)
+        if (showHome) {
+            binding.navHome.setBackgroundResource(R.drawable.bg_nav_active_pill)
+            binding.navVideos.background = null
+        } else {
+            binding.navVideos.setBackgroundResource(R.drawable.bg_nav_active_pill)
+            binding.navHome.background = null
+        }
+
+        binding.ivNavHome.setColorFilter(if (showHome) activeText else inactiveText)
+        binding.tvNavHome.setTextColor(if (showHome) activeText else inactiveText)
+        binding.ivNavVideos.setColorFilter(if (!showHome) activeText else inactiveText)
+        binding.tvNavVideos.setTextColor(if (!showHome) activeText else inactiveText)
 
         if (!showHome) refreshRecentExports()
     }
