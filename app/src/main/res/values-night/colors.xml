@@ -34,4 +34,6 @@
     <color name="dialog_stroke">#6600E5FF</color>
     <color name="icon_tint_primary">#DCE7FA</color>
     <color name="tool_icon_tint">#00E5FF</color>
+    <color name="processing_overlay_bg">#F2060C18</color>
+    <color name="progress_ring_track">#1D2D48</color>
 </resources>

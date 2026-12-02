@@ -15,16 +15,23 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -465,12 +472,21 @@ class PhotoEditorActivity : AppCompatActivity() {
             }
     }
 
+    private data class InkMetrics(
+        val top: Int,
+        val bottom: Int,
+        val left: Int,
+        val right: Int,
+        val valid: Boolean
+    )
+
     /**
-     * Lightweight offline text-line detector (horizontal stroke density) to automatically box
-     * Bengali and other non-Latin text lines that ML Kit Latin OCR skips.
+     * Document-aware offline text-line detector for Bengali & English text lines.
+     * Suppresses long horizontal/vertical table borders before dilation and splits stacked
+     * rows at whitespace valleys so table cells and adjacent rows never merge together.
      */
     private fun detectNonLatinTextLines(bmp: Bitmap, existingBoxes: List<Rect>): List<Rect> {
-        val targetW = 320
+        val targetW = bmp.width.coerceAtMost(720).coerceAtLeast(160)
         val scale = bmp.width.toFloat() / targetW.toFloat()
         val targetH = (bmp.height / scale).toInt().coerceAtLeast(1)
         val small = Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
@@ -479,37 +495,142 @@ class PhotoEditorActivity : AppCompatActivity() {
         small.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
         if (small != bmp) small.recycle()
 
-        // 1. Horizontal edge map (text has dense vertical strokes across each horizontal line)
-        val edge = BooleanArray(targetW * targetH)
-        for (y in 1 until targetH - 1) {
-            var prevLum = 0
+        // 1. Luminance + integral image for lighting-invariant local ink contrast
+        val lum = IntArray(targetW * targetH)
+        val stride = targetW + 1
+        val integral = LongArray(stride * (targetH + 1))
+        for (y in 0 until targetH) {
+            var rowSum = 0L
+            val rowOff = y * targetW
+            val intRow = (y + 1) * stride
+            val prevIntRow = y * stride
             for (x in 0 until targetW) {
-                val p = pixels[y * targetW + x]
-                val lum = (Color.red(p) * 30 + Color.green(p) * 59 + Color.blue(p) * 11) / 100
-                if (x > 0 && kotlin.math.abs(lum - prevLum) > 26) {
-                    edge[y * targetW + x] = true
-                }
-                prevLum = lum
+                val p = pixels[rowOff + x]
+                val l = (Color.red(p) * 30 + Color.green(p) * 59 + Color.blue(p) * 11) / 100
+                lum[rowOff + x] = l
+                rowSum += l
+                integral[intRow + x + 1] = integral[prevIntRow + x + 1] + rowSum
             }
         }
 
-        // 2. Dilate horizontally (radius 6px) to merge Bangla/English letters into continuous line strips
+        val winR = 12
+        val inkMask = BooleanArray(targetW * targetH)
+        for (y in 0 until targetH) {
+            val y1 = (y - winR).coerceAtLeast(0)
+            val y2 = (y + winR).coerceAtMost(targetH - 1)
+            val rowOff = y * targetW
+            for (x in 0 until targetW) {
+                val x1 = (x - winR).coerceAtLeast(0)
+                val x2 = (x + winR).coerceAtMost(targetW - 1)
+                val area = (x2 - x1 + 1) * (y2 - y1 + 1)
+                val sum = integral[(y2 + 1) * stride + (x2 + 1)] -
+                    integral[y1 * stride + (x2 + 1)] -
+                    integral[(y2 + 1) * stride + x1] +
+                    integral[y1 * stride + x1]
+                val localMean = (sum / area).toInt()
+                if (kotlin.math.abs(lum[rowOff + x] - localMean) > 18) {
+                    inkMask[rowOff + x] = true
+                }
+            }
+        }
+
+        // 2. Detect & suppress long straight table grid lines (horizontal & vertical)
+        val isHorizLine = BooleanArray(targetW * targetH)
+        val minHorizRun = (targetW * 0.11f).toInt().coerceAtLeast(42)
+        for (y in 0 until targetH) {
+            val rowOff = y * targetW
+            var x = 0
+            while (x < targetW) {
+                if (!inkMask[rowOff + x]) { x++; continue }
+                val startX = x
+                var gaps = 0
+                while (x < targetW) {
+                    if (inkMask[rowOff + x]) {
+                        gaps = 0
+                    } else {
+                        gaps++
+                        if (gaps > 1) break
+                    }
+                    x++
+                }
+                val endX = (x - gaps - 1).coerceAtLeast(startX)
+                if (endX - startX + 1 >= minHorizRun) {
+                    for (nx in startX..endX) {
+                        isHorizLine[rowOff + nx] = true
+                        if (y > 0) isHorizLine[(y - 1) * targetW + nx] = true
+                        if (y + 1 < targetH) isHorizLine[(y + 1) * targetW + nx] = true
+                    }
+                }
+            }
+        }
+
+        val isVertLine = BooleanArray(targetW * targetH)
+        val minVertRun = (targetH * 0.04f).toInt().coerceAtLeast(24)
+        for (x in 0 until targetW) {
+            var y = 0
+            while (y < targetH) {
+                if (!inkMask[y * targetW + x]) { y++; continue }
+                val startY = y
+                var gaps = 0
+                while (y < targetH) {
+                    if (inkMask[y * targetW + x]) {
+                        gaps = 0
+                    } else {
+                        gaps++
+                        if (gaps > 1) break
+                    }
+                    y++
+                }
+                val endY = (y - gaps - 1).coerceAtLeast(startY)
+                if (endY - startY + 1 >= minVertRun) {
+                    for (ny in startY..endY) {
+                        isVertLine[ny * targetW + x] = true
+                        if (x > 0) isVertLine[ny * targetW + (x - 1)] = true
+                        if (x + 1 < targetW) isVertLine[ny * targetW + (x + 1)] = true
+                    }
+                }
+            }
+        }
+
+        // 3. Horizontal stroke edge map excluding table lines
+        val edge = BooleanArray(targetW * targetH)
+        for (y in 1 until targetH - 1) {
+            val rowOff = y * targetW
+            for (x in 1 until targetW - 1) {
+                val idx = rowOff + x
+                if (isHorizLine[idx] || isVertLine[idx]) continue
+                if ((inkMask[idx] || inkMask[idx - 1]) && kotlin.math.abs(lum[idx] - lum[idx - 1]) > 18) {
+                    edge[idx] = true
+                }
+            }
+        }
+
+        // 4. Barrier-aware horizontal dilation (never crosses vertical table borders!)
+        val dilateR = (targetW / 145).coerceIn(2, 5)
         val dilated = BooleanArray(targetW * targetH)
         for (y in 1 until targetH - 1) {
             val rowOff = y * targetW
-            for (x in 0 until targetW) {
-                if (edge[rowOff + x]) {
-                    val x1 = (x - 6).coerceAtLeast(0)
-                    val x2 = (x + 6).coerceAtMost(targetW - 1)
-                    for (nx in x1..x2) dilated[rowOff + nx] = true
+            for (x in 1 until targetW - 1) {
+                if (!edge[rowOff + x]) continue
+                dilated[rowOff + x] = true
+                for (dx in 1..dilateR) {
+                    val nx = x - dx
+                    if (nx < 0 || isVertLine[rowOff + nx] || isHorizLine[rowOff + nx]) break
+                    dilated[rowOff + nx] = true
+                }
+                for (dx in 1..dilateR) {
+                    val nx = x + dx
+                    if (nx >= targetW || isVertLine[rowOff + nx] || isHorizLine[rowOff + nx]) break
+                    dilated[rowOff + nx] = true
                 }
             }
         }
 
-        // 3. Connected components (BFS) to extract clean text-line bounding boxes
+        // 5. Connected components + vertical valley splitting so stacked rows stay separate
         val visited = BooleanArray(targetW * targetH)
         val results = mutableListOf<Rect>()
         val queue = IntArray(targetW * targetH)
+        val maxLineH = (targetH / 9).coerceAtLeast(32)
 
         for (y in 2 until targetH - 2) {
             for (x in 2 until targetW - 2) {
@@ -522,13 +643,10 @@ class PhotoEditorActivity : AppCompatActivity() {
                 visited[startIdx] = true
 
                 var minX = x; var maxX = x; var minY = y; var maxY = y
-                var edgeCount = 0
-
                 while (head < tail) {
                     val cur = queue[head++]
                     val cy = cur / targetW
                     val cx = cur % targetW
-                    if (edge[cur]) edgeCount++
                     if (cx < minX) minX = cx
                     if (cx > maxX) maxX = cx
                     if (cy < minY) minY = cy
@@ -543,134 +661,474 @@ class PhotoEditorActivity : AppCompatActivity() {
                     }
                 }
 
-                val bw = maxX - minX + 1
-                val bh = maxY - minY + 1
-                val aspect = bw.toFloat() / bh.toFloat().coerceAtLeast(1f)
-                val density = edgeCount.toFloat() / (bw * bh).toFloat().coerceAtLeast(1f)
+                val compH = maxY - minY + 1
+                if (compH < 5) continue
 
-                // Filter strictly for clean horizontal text lines (reject photos/icons/borders)
-                if (bw in 28..(targetW - 16) && bh in 6..26 && aspect >= 2.0f && density >= 0.08f) {
-                    val fullRect = Rect(
-                        (minX * scale).toInt().coerceAtLeast(0),
-                        (minY * scale).toInt().coerceAtLeast(0),
-                        ((maxX + 1) * scale).toInt().coerceAtMost(bmp.width - 1),
-                        ((maxY + 1) * scale).toInt().coerceAtMost(bmp.height - 1)
-                    )
-                    val overlapsExisting = existingBoxes.any { ex ->
-                        val ix1 = maxOf(ex.left, fullRect.left)
-                        val iy1 = maxOf(ex.top, fullRect.top)
-                        val ix2 = minOf(ex.right, fullRect.right)
-                        val iy2 = minOf(ex.bottom, fullRect.bottom)
-                        if (ix2 <= ix1 || iy2 <= iy1) false
-                        else {
-                            val inter = (ix2 - ix1) * (iy2 - iy1)
-                            val area = (fullRect.width() * fullRect.height()).coerceAtLeast(1)
-                            inter > area * 0.25f
+                // Horizontal projection of edge pixels inside component to split touching lines
+                val rowEdges = IntArray(compH)
+                var peakRow = 0
+                for (ry in minY..maxY) {
+                    var cnt = 0
+                    val rowOff = ry * targetW
+                    for (rx in minX..maxX) {
+                        if (edge[rowOff + rx]) cnt++
+                    }
+                    rowEdges[ry - minY] = cnt
+                    if (cnt > peakRow) peakRow = cnt
+                }
+                if (peakRow < 2) continue
+
+                val valleyThresh = (peakRow * 0.14f).toInt()
+                var segStart = -1
+                for (r in 0..compH) {
+                    val active = r < compH && rowEdges[r] > valleyThresh
+                    if (active && segStart == -1) {
+                        segStart = r
+                    } else if (!active && segStart != -1) {
+                        val sTop = minY + segStart
+                        val sBot = minY + r - 1
+                        segStart = -1
+
+                        var segMinX = maxX; var segMaxX = minX; var segEdgeCnt = 0
+                        for (ry in sTop..sBot) {
+                            val rowOff = ry * targetW
+                            for (rx in minX..maxX) {
+                                if (edge[rowOff + rx]) {
+                                    segEdgeCnt++
+                                    if (rx < segMinX) segMinX = rx
+                                    if (rx > segMaxX) segMaxX = rx
+                                }
+                            }
+                        }
+                        val bw = segMaxX - segMinX + 1
+                        val bh = sBot - sTop + 1
+                        val aspect = bw.toFloat() / bh.toFloat().coerceAtLeast(1f)
+                        val density = segEdgeCnt.toFloat() / (bw * bh).toFloat().coerceAtLeast(1f)
+
+                        if (bw in 12..(targetW - 12) && bh in 5..maxLineH && aspect >= 1.15f && density >= 0.05f) {
+                            val fullRect = Rect(
+                                (segMinX * scale).toInt().coerceAtLeast(0),
+                                (sTop * scale).toInt().coerceAtLeast(0),
+                                ((segMaxX + 1) * scale).toInt().coerceAtMost(bmp.width - 1),
+                                ((sBot + 1) * scale).toInt().coerceAtMost(bmp.height - 1)
+                            )
+                            val overlaps = (existingBoxes + results).any { ex ->
+                                val ix1 = maxOf(ex.left, fullRect.left)
+                                val iy1 = maxOf(ex.top, fullRect.top)
+                                val ix2 = minOf(ex.right, fullRect.right)
+                                val iy2 = minOf(ex.bottom, fullRect.bottom)
+                                if (ix2 <= ix1 || iy2 <= iy1) false
+                                else {
+                                    val inter = (ix2 - ix1) * (iy2 - iy1)
+                                    val areaA = (fullRect.width() * fullRect.height()).coerceAtLeast(1)
+                                    val areaB = (ex.width() * ex.height()).coerceAtLeast(1)
+                                    inter > minOf(areaA, areaB) * 0.30f
+                                }
+                            }
+                            if (!overlaps) results.add(fullRect)
                         }
                     }
-                    if (!overlapsExisting) results.add(fullRect)
                 }
             }
         }
-        return results.take(20)
+        return results
+            .sortedWith(compareBy<Rect>({ it.top / 20 }, { it.left }))
+            .take(80)
     }
 
     private fun showReplaceTextDialog(initialText: String, targetBox: Rect) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val textPrimary = ContextCompat.getColor(this, R.color.text_primary)
+        val textSecondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val accentColor = ContextCompat.getColor(this, R.color.cyan_accent)
+        val pillFill = ContextCompat.getColor(this, R.color.pill_fill)
+        val pillStroke = ContextCompat.getColor(this, R.color.pill_stroke)
+        val accentTint = ColorStateList.valueOf(accentColor)
+
+        val scrollView = ScrollView(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 16)
+            setPadding(dp(20), dp(14), dp(20), dp(8))
         }
+        scrollView.addView(container)
 
         val input = EditText(this).apply {
             setText(initialText)
             setSelection(initialText.length)
             hint = "Enter new text (leave empty to erase)"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#94A8C9"))
+            setTextColor(textPrimary)
+            setHintTextColor(textSecondary)
+            textSize = 15f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = 10 * density
+                setColor(pillFill)
+                setStroke(dp(1), pillStroke)
+            }
         }
         container.addView(input)
 
+        // Text Size Slider (60% - 150%, default 100%)
+        var sizePercent = 100
+        val sizeHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        val tvSizeLabel = TextView(this).apply {
+            text = "Text Size"
+            textSize = 13f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tvSizeValue = TextView(this).apply {
+            text = "100%"
+            textSize = 13f
+            setTextColor(accentColor)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        sizeHeader.addView(tvSizeLabel)
+        sizeHeader.addView(tvSizeValue)
+        container.addView(sizeHeader)
+
+        val sizeSeek = SeekBar(this).apply {
+            max = 90 // 60% .. 150%
+            progress = 40 // 100%
+            progressTintList = accentTint
+            thumbTintList = accentTint
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    sizePercent = 60 + p
+                    tvSizeValue.text = "$sizePercent%"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) = Unit
+                override fun onStopTrackingTouch(s: SeekBar?) = Unit
+            })
+        }
+        container.addView(sizeSeek)
+
+        // Color Options (HorizontalScrollView so all choices fit cleanly on every screen)
+        val tvColorLabel = TextView(this).apply {
+            text = "Text Color"
+            textSize = 13f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        container.addView(tvColorLabel)
+
+        var customPickedColor = Color.parseColor("#1E90FF")
+        val customSentinelTag = 1
+
+        val colorScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
         val colorGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
-            setPadding(0, 20, 0, 8)
         }
         val colors = listOf(
             "Auto" to 0,
             "White" to Color.WHITE,
             "Black" to Color.BLACK,
             "Yellow" to Color.parseColor("#FFD600"),
-            "Cyan" to Color.parseColor("#00E5FF")
+            "Cyan" to Color.parseColor("#00E5FF"),
+            "Custom" to customSentinelTag
         )
+        lateinit var customRadio: RadioButton
         colors.forEachIndexed { idx, (label, colorVal) ->
             val rb = RadioButton(this).apply {
                 text = label
                 tag = colorVal
                 id = View.generateViewId()
-                textSize = 12f
-                setTextColor(Color.WHITE)
+                textSize = 12.5f
+                setTextColor(textPrimary)
+                buttonTintList = accentTint
+                setPadding(dp(2), 0, dp(10), 0)
                 isChecked = idx == 0
             }
+            if (colorVal == customSentinelTag) customRadio = rb
             colorGroup.addView(rb)
         }
-        container.addView(colorGroup)
+        colorScroll.addView(colorGroup)
+        container.addView(colorScroll)
 
+        // Custom Color Swatch + Picker Button
+        val customRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val colorSwatch = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) }
+        }
+        fun refreshSwatch(c: Int) {
+            colorSwatch.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(c)
+                setStroke(dp(1), pillStroke)
+            }
+        }
+        refreshSwatch(customPickedColor)
+
+        val btnPickCustom = TextView(this).apply {
+            text = "Pick Custom Color"
+            textSize = 12.5f
+            setTextColor(accentColor)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = 18 * density
+                setColor(pillFill)
+                setStroke(dp(1), pillStroke)
+            }
+        }
+        fun openCustomColorPicker() {
+            ColorPickerDialogHelper.show(this, customPickedColor) { picked ->
+                customPickedColor = picked
+                refreshSwatch(picked)
+                customRadio.isChecked = true
+            }
+        }
+        btnPickCustom.setOnClickListener { openCustomColorPicker() }
+        colorSwatch.setOnClickListener { openCustomColorPicker() }
+        customRadio.setOnClickListener { openCustomColorPicker() }
+
+        customRow.addView(colorSwatch)
+        customRow.addView(btnPickCustom)
+        container.addView(customRow)
+
+        var boldTouched = false
         val boldCheck = CheckBox(this).apply {
             text = "Bold text"
-            isChecked = true
-            setTextColor(Color.WHITE)
+            isChecked = false
+            textSize = 13.5f
+            setTextColor(textPrimary)
+            buttonTintList = accentTint
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            setOnCheckedChangeListener { _, _ -> boldTouched = true }
         }
         container.addView(boldCheck)
 
         AlertDialog.Builder(this)
             .setTitle("Edit Photo Text")
-            .setView(container)
+            .setView(scrollView)
             .setPositiveButton("Apply") { _, _ ->
                 val newText = input.text.toString()
                 val checkedId = colorGroup.checkedRadioButtonId
                 val selectedBtn = colorGroup.findViewById<RadioButton>(checkedId)
-                val chosenColor = (selectedBtn?.tag as? Int) ?: 0
-                replaceTextInPhoto(targetBox, newText, chosenColor, boldCheck.isChecked)
+                val tagVal = (selectedBtn?.tag as? Int) ?: 0
+                val chosenColor = if (tagVal == customSentinelTag) customPickedColor else tagVal
+                val sizeScale = (sizePercent / 100f).coerceIn(0.60f, 1.50f)
+                replaceTextInPhoto(targetBox, newText, chosenColor, boldCheck.isChecked, boldTouched, sizeScale)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun replaceTextInPhoto(box: Rect, newText: String, chosenColor: Int, isBold: Boolean) {
+    /**
+     * Measures the actual ink bounding box (ink height & horizontal start) inside [box]
+     * before erasing, ignoring empty box padding and accidental table border lines at edges.
+     */
+    private fun measureActualInkBounds(bmp: Bitmap, box: Rect, bgColor: Int): InkMetrics {
+        val left = box.left.coerceIn(0, bmp.width - 1)
+        val right = box.right.coerceIn(left + 1, bmp.width)
+        val top = box.top.coerceIn(0, bmp.height - 1)
+        val bottom = box.bottom.coerceIn(top + 1, bmp.height)
+        val w = right - left
+        val h = bottom - top
+        if (w < 3 || h < 4) return InkMetrics(top, bottom - 1, left, right - 1, false)
+
+        val bgR = Color.red(bgColor)
+        val bgG = Color.green(bgColor)
+        val bgB = Color.blue(bgColor)
+
+        val stepX = (w / 100).coerceAtLeast(1)
+        val topRowY = (top - 2).coerceAtLeast(0)
+        val botRowY = (bottom + 1).coerceAtMost(bmp.height - 1)
+
+        // First pass: find peak contrast inside the box for adaptive thresholding on phone photos
+        var maxDiff = 0
+        for (y in top until bottom) {
+            var x = left
+            while (x < right) {
+                val px = bmp.getPixel(x, y)
+                val d = kotlin.math.abs(Color.red(px) - bgR) +
+                    kotlin.math.abs(Color.green(px) - bgG) +
+                    kotlin.math.abs(Color.blue(px) - bgB)
+                if (d > maxDiff) maxDiff = d
+                x += stepX
+            }
+        }
+        val thresh = (maxDiff * 0.34f).toInt().coerceIn(36, 95)
+
+        val rowInk = IntArray(h)
+        val rowSamples = IntArray(h)
+        val rowMinX = IntArray(h) { right }
+        val rowMaxX = IntArray(h) { left }
+
+        for (y in top until bottom) {
+            val wy = (y - top).toFloat() / h.toFloat().coerceAtLeast(1f)
+            val ri = y - top
+            var x = left
+            while (x < right) {
+                val pTop = bmp.getPixel(x, topRowY)
+                val pBot = bmp.getPixel(x, botRowY)
+                // Guard against dark table borders at top/bottom edge
+                val dTop = kotlin.math.abs(Color.red(pTop) - bgR) + kotlin.math.abs(Color.green(pTop) - bgG) + kotlin.math.abs(Color.blue(pTop) - bgB)
+                val dBot = kotlin.math.abs(Color.red(pBot) - bgR) + kotlin.math.abs(Color.green(pBot) - bgG) + kotlin.math.abs(Color.blue(pBot) - bgB)
+                val refTop = if (dTop < 75) pTop else bgColor
+                val refBot = if (dBot < 75) pBot else bgColor
+
+                val locR = (Color.red(refTop) * (1f - wy) + Color.red(refBot) * wy).toInt()
+                val locG = (Color.green(refTop) * (1f - wy) + Color.green(refBot) * wy).toInt()
+                val locB = (Color.blue(refTop) * (1f - wy) + Color.blue(refBot) * wy).toInt()
+
+                val px = bmp.getPixel(x, y)
+                val diff = kotlin.math.abs(Color.red(px) - locR) +
+                    kotlin.math.abs(Color.green(px) - locG) +
+                    kotlin.math.abs(Color.blue(px) - locB)
+                rowSamples[ri]++
+                if (diff > thresh) {
+                    rowInk[ri]++
+                    if (x < rowMinX[ri]) rowMinX[ri] = x
+                    if (x > rowMaxX[ri]) rowMaxX[ri] = x
+                }
+                x += stepX
+            }
+        }
+
+        // Ignore solid horizontal table borders accidentally caught at top/bottom rows (>82% solid ink)
+        for (ri in 0 until h) {
+            if (rowSamples[ri] > 0 && rowInk[ri].toFloat() / rowSamples[ri].toFloat() > 0.82f) {
+                rowInk[ri] = 0
+            }
+        }
+
+        var peakIdx = -1
+        var peakVal = 0
+        for (ri in 0 until h) {
+            if (rowInk[ri] > peakVal) {
+                peakVal = rowInk[ri]
+                peakIdx = ri
+            }
+        }
+        if (peakIdx == -1 || peakVal < 2) {
+            return InkMetrics(top, bottom - 1, left, right - 1, false)
+        }
+
+        val minRowInk = (peakVal * 0.10f).toInt().coerceAtLeast(1)
+        var inkTopIdx = peakIdx
+        var gap = 0
+        for (ri in peakIdx - 1 downTo 0) {
+            if (rowInk[ri] >= minRowInk) {
+                inkTopIdx = ri
+                gap = 0
+            } else {
+                gap++
+                if (gap > 2) break
+            }
+        }
+
+        var inkBotIdx = peakIdx
+        gap = 0
+        for (ri in peakIdx + 1 until h) {
+            if (rowInk[ri] >= minRowInk) {
+                inkBotIdx = ri
+                gap = 0
+            } else {
+                gap++
+                if (gap > 2) break
+            }
+        }
+
+        var inkLeft = right
+        var inkRight = left
+        for (ri in inkTopIdx..inkBotIdx) {
+            if (rowInk[ri] >= minRowInk) {
+                if (rowMinX[ri] < inkLeft) inkLeft = rowMinX[ri]
+                if (rowMaxX[ri] > inkRight) inkRight = rowMaxX[ri]
+            }
+        }
+        if (inkLeft >= inkRight) {
+            inkLeft = left
+            inkRight = right - 1
+        }
+
+        val finalTop = top + inkTopIdx
+        val finalBot = top + inkBotIdx
+        return InkMetrics(finalTop, finalBot, inkLeft, inkRight, (finalBot - finalTop + 1) >= 4)
+    }
+
+    private fun replaceTextInPhoto(
+        box: Rect,
+        newText: String,
+        chosenColor: Int,
+        isBold: Boolean,
+        boldExplicit: Boolean = false,
+        sizeScale: Float = 1.0f
+    ) {
         val src = currentBitmap ?: return
         lifecycleScope.launch {
             val updated = withContext(Dispatchers.Default) {
                 val out = src.copy(Bitmap.Config.ARGB_8888, true)
 
-                // Sample exact background & foreground ink color BEFORE erasing
-                val (bgColor, bgIsUniform) = sampleBorderBackground(out, box)
+                // Sample exact background, ink bounds & foreground ink color BEFORE erasing
+                val (bgColor, _) = sampleBorderBackground(out, box)
+                val ink = measureActualInkBounds(out, box, bgColor)
                 val textColor = if (chosenColor != 0) chosenColor else sampleAccurateTextColor(out, box, bgColor)
-                val autoBold = if (chosenColor == 0) detectBoldness(out, box, bgColor) else isBold
+                val useBold = if (boldExplicit) isBold else detectBoldness(out, box, bgColor)
 
-                // 1. Exact gradient-preserving background reconstruction (zero flat patch, zero blur!)
-                val pad = 3
-                val rx = (box.left - pad).coerceAtLeast(2)
-                val ry = (box.top - pad).coerceAtLeast(2)
-                val rw = (box.width() + pad * 2).coerceAtMost(out.width - rx - 3)
-                val rh = (box.height() + pad * 2).coerceAtMost(out.height - ry - 3)
+                // 1. Table-safe gradient-preserving background reconstruction tightly around ink
+                val erasePad = 2
+                val eraseLeft = if (ink.valid) minOf(box.left, ink.left) - erasePad else box.left - erasePad
+                val eraseTop = if (ink.valid) (ink.top - erasePad).coerceAtLeast(box.top - 1) else box.top - erasePad
+                val eraseRight = if (ink.valid) maxOf(box.right, ink.right) + erasePad else box.right + erasePad
+                val eraseBot = if (ink.valid) (ink.bottom + erasePad).coerceAtMost(box.bottom + 1) else box.bottom + erasePad
+
+                val rx = eraseLeft.coerceAtLeast(2)
+                val ry = eraseTop.coerceAtLeast(2)
+                val rw = (eraseRight - rx).coerceAtMost(out.width - rx - 3)
+                val rh = (eraseBot - ry).coerceAtMost(out.height - ry - 3)
                 if (rw > 2 && rh > 2) {
-                    reconstructGradientBackground(out, rx, ry, rw, rh)
+                    reconstructGradientBackground(out, rx, ry, rw, rh, bgColor)
                 }
 
-                // 2. Render replacement text (auto-selects Hind Siliguri for Bangla so conjuncts never break!)
+                // 2. Render replacement text sized directly to measured ink height (Bangla & English)
                 if (newText.isNotBlank()) {
                     val hasBangla = newText.any { it in '\u0980'..'\u09FF' }
                     val tf = try {
                         if (hasBangla) {
-                            val assetFont = if (autoBold) "fonts/HindSiliguri-Bold.ttf" else "fonts/HindSiliguri-Regular.ttf"
+                            val assetFont = if (useBold) "fonts/HindSiliguri-Bold.ttf" else "fonts/HindSiliguri-Regular.ttf"
                             Typeface.createFromAsset(assets, assetFont)
                         } else {
                             Typeface.create(
                                 Typeface.SANS_SERIF,
-                                if (autoBold) Typeface.BOLD else Typeface.NORMAL
+                                if (useBold) Typeface.BOLD else Typeface.NORMAL
                             )
                         }
                     } catch (_: Exception) {
-                        Typeface.create(Typeface.SANS_SERIF, if (autoBold) Typeface.BOLD else Typeface.NORMAL)
+                        Typeface.create(Typeface.SANS_SERIF, if (useBold) Typeface.BOLD else Typeface.NORMAL)
                     }
 
                     val canvas = Canvas(out)
@@ -680,27 +1138,40 @@ class PhotoEditorActivity : AppCompatActivity() {
                         textAlign = Paint.Align.LEFT
                     }
 
-                    // Match height smoothly to original box height (accounting for Bangla matra/ascenders)
-                    val scaleRatio = if (hasBangla) 0.78f else 0.84f
-                    val initialSize = (box.height() * scaleRatio).coerceAtLeast(14f)
-                    paint.textSize = initialSize
-                    val probe = if (hasBangla) "আক" else "Ag"
-                    val bounds = Rect()
-                    paint.getTextBounds(probe, 0, probe.length, bounds)
-                    if (bounds.height() > 0) {
-                        paint.textSize = (initialSize * (box.height().toFloat() / bounds.height().toFloat()) * scaleRatio)
-                            .coerceAtLeast(14f)
+                    val targetInkH = if (ink.valid) {
+                        (ink.bottom - ink.top + 1).toFloat()
+                    } else {
+                        (box.height() * 0.65f).coerceAtLeast(12f)
                     }
 
-                    val maxW = (out.width - box.left - 16).toFloat().coerceAtLeast(box.width().toFloat())
+                    val probe = when {
+                        hasBangla -> "আকি"
+                        newText.none { it in 'a'..'z' } -> "H0"
+                        newText.any { it in "gjpqy" } -> "Hg"
+                        else -> "Hx"
+                    }
+                    val refSize = 100f
+                    paint.textSize = refSize
+                    val probeBounds = Rect()
+                    paint.getTextBounds(probe, 0, probe.length, probeBounds)
+                    val refInkH = probeBounds.height().toFloat().coerceAtLeast(1f)
+                    val baseSize = (targetInkH * (refSize / refInkH))
+                        .coerceIn(8f, box.height().toFloat().coerceAtLeast(14f) * 1.5f)
+                    paint.textSize = (baseSize * sizeScale.coerceIn(0.60f, 1.50f)).coerceAtLeast(8f)
+
+                    val startX = if (ink.valid) ink.left.toFloat() else box.left.toFloat()
+                    val maxW = (out.width - startX - 12f).coerceAtLeast(box.width().toFloat())
                     val measuredW = paint.measureText(newText)
                     if (measuredW > maxW && measuredW > 0f) {
-                        paint.textSize = (paint.textSize * (maxW / measuredW)).coerceAtLeast(12f)
+                        paint.textSize = (paint.textSize * (maxW / measuredW)).coerceAtLeast(8f)
                     }
 
-                    val fm = paint.fontMetrics
-                    val baselineY = box.exactCenterY() - (fm.ascent + fm.descent) / 2f
-                    canvas.drawText(newText, box.left.toFloat(), baselineY, paint)
+                    val drawBounds = Rect()
+                    paint.getTextBounds(newText, 0, newText.length, drawBounds)
+                    val inkCenterY = if (ink.valid) (ink.top + ink.bottom) / 2f else box.exactCenterY()
+                    val baselineY = inkCenterY - (drawBounds.top + drawBounds.bottom) / 2f
+                    val drawX = startX - drawBounds.left.toFloat()
+                    canvas.drawText(newText, drawX, baselineY, paint)
                 }
                 out
             }
@@ -878,7 +1349,14 @@ class PhotoEditorActivity : AppCompatActivity() {
      * Exact Coons-patch bilinear gradient reconstruction from the 4 clean border edges
      * (zero flat patch, zero blur). Reproduces both solid backgrounds and smooth gradients seamlessly.
      */
-    private fun reconstructGradientBackground(bmp: Bitmap, x0: Int, y0: Int, w: Int, h: Int) {
+    private fun reconstructGradientBackground(
+        bmp: Bitmap,
+        x0: Int,
+        y0: Int,
+        w: Int,
+        h: Int,
+        fallbackBg: Int = 0
+    ) {
         val bw = bmp.width
         val bh = bmp.height
         val xStart = x0.coerceAtLeast(2)
@@ -891,14 +1369,31 @@ class PhotoEditorActivity : AppCompatActivity() {
         val pixels = IntArray(bw * bh)
         bmp.getPixels(pixels, 0, bw, 0, 0, bw, bh)
 
+        val useFallback = fallbackBg != 0
+        val fbR = Color.red(fallbackBg)
+        val fbG = Color.green(fallbackBg)
+        val fbB = Color.blue(fallbackBg)
+        fun safeEdge(px: Int): Int {
+            if (!useFallback) return px
+            val d = kotlin.math.abs(Color.red(px) - fbR) +
+                kotlin.math.abs(Color.green(px) - fbG) +
+                kotlin.math.abs(Color.blue(px) - fbB)
+            return if (d > 75) fallbackBg else px
+        }
+
+        val pTL = safeEdge(pixels[(yStart - 2) * bw + (xStart - 2)])
+        val pTR = safeEdge(pixels[(yStart - 2) * bw + (xEnd + 2)])
+        val pBL = safeEdge(pixels[(yEnd + 2) * bw + (xStart - 2)])
+        val pBR = safeEdge(pixels[(yEnd + 2) * bw + (xEnd + 2)])
+
         for (y in yStart..yEnd) {
             val wy = (y - yStart).toFloat() / rh.toFloat()
-            val pLeft = pixels[y * bw + (xStart - 2)]
-            val pRight = pixels[y * bw + (xEnd + 2)]
+            val pLeft = safeEdge(pixels[y * bw + (xStart - 2)])
+            val pRight = safeEdge(pixels[y * bw + (xEnd + 2)])
             for (x in xStart..xEnd) {
                 val wx = (x - xStart).toFloat() / rw.toFloat()
-                val pTop = pixels[(yStart - 2) * bw + x]
-                val pBot = pixels[(yEnd + 2) * bw + x]
+                val pTop = safeEdge(pixels[(yStart - 2) * bw + x])
+                val pBot = safeEdge(pixels[(yEnd + 2) * bw + x])
 
                 val rV = Color.red(pTop) * (1f - wy) + Color.red(pBot) * wy
                 val gV = Color.green(pTop) * (1f - wy) + Color.green(pBot) * wy
@@ -907,11 +1402,6 @@ class PhotoEditorActivity : AppCompatActivity() {
                 val rH = Color.red(pLeft) * (1f - wx) + Color.red(pRight) * wx
                 val gH = Color.green(pLeft) * (1f - wx) + Color.green(pRight) * wx
                 val bH = Color.blue(pLeft) * (1f - wx) + Color.blue(pRight) * wx
-
-                val pTL = pixels[(yStart - 2) * bw + (xStart - 2)]
-                val pTR = pixels[(yStart - 2) * bw + (xEnd + 2)]
-                val pBL = pixels[(yEnd + 2) * bw + (xStart - 2)]
-                val pBR = pixels[(yEnd + 2) * bw + (xEnd + 2)]
 
                 val rC = (1f - wx) * (1f - wy) * Color.red(pTL) +
                     wx * (1f - wy) * Color.red(pTR) +

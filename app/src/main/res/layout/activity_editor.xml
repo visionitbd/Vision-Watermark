@@ -959,7 +959,7 @@
         android:id="@+id/processingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#F2060C18"
+        android:background="@color/processing_overlay_bg"
         android:clickable="true"
         android:focusable="true"
         android:padding="24dp"

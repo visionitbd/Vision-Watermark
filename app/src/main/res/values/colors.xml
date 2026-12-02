@@ -23,7 +23,7 @@
     <color name="pill_stroke">#C9DBFA</color>
     <color name="circle_btn_fill">#EAF1FF</color>
     <color name="circle_btn_stroke">#C9DBFA</color>
-    <color name="tool_circle_fill">#EAF1FF</color>
+    <color name="tool_circle_fill">#FFFFFF</color>
     <color name="tool_circle_stroke">#CFE0FB</color>
     <color name="chip_unselected_fill">#EAF1FF</color>
     <color name="chip_unselected_stroke">#C5D8F8</color>
@@ -34,4 +34,6 @@
     <color name="dialog_stroke">#B8D0F7</color>
     <color name="icon_tint_primary">#1A2C4E</color>
     <color name="tool_icon_tint">#1D5CE0</color>
+    <color name="processing_overlay_bg">#F5F4F7FD</color>
+    <color name="progress_ring_track">#D5E2F5</color>
 </resources>
